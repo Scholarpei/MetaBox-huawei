@@ -220,7 +220,7 @@ class RLDAS(PPO_Agent):
                       tb_logger = None,
                       required_info = {}):
         num_cpus = None
-        num_gpus = 0 if self.config.device == 'cpu' else torch.cuda.device_count()
+        num_gpus = ParallelEnv.ray_gpu_count(self.config.device)
         if 'num_cpus' in compute_resource.keys():
             num_cpus = compute_resource['num_cpus']
         if 'num_gpus' in compute_resource.keys():
@@ -229,7 +229,7 @@ class RLDAS(PPO_Agent):
         for env in envs:
             k = max(k, int(0.3*(env.optimizer.MaxFEs // env.optimizer.period)))
 
-        env = ParallelEnv(envs, para_mode, num_cpus, num_gpus)
+        env = ParallelEnv(envs, para_mode, num_cpus=num_cpus, num_gpus=num_gpus)
         env.seed(seeds)
         memory = Memory()
 

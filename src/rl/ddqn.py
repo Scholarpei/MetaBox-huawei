@@ -105,13 +105,16 @@ class DDQN_Agent(Basic_Agent):
         self.network = Network_name
 
         assert hasattr(self, 'model')  # Ensure that 'model' is set as an attribute of the class
-        self.target_model = copy.deepcopy(self.model)  # Create a deep copy of the model as the target model
+        self.target_model = copy.deepcopy(self.model).to(self.device)  # Create a deep copy of the model as the target model
 
         # If the learning rates are a single value, expand it to match the number of networks
         if isinstance(learning_rates, (int, float)):
             learning_rates = [learning_rates] * len(networks)  # Expand to match the number of networks
         elif len(learning_rates) != len(networks):
             raise ValueError("The length of the learning rates list must match the number of networks!")  # Check if the learning rates list is valid
+
+        for network_name in networks:
+            getattr(self, network_name).to(self.device)
 
         all_params = []  # List to store parameters for optimizer
         for id, network_name in enumerate(networks):
@@ -123,9 +126,6 @@ class DDQN_Agent(Basic_Agent):
 
         assert hasattr(torch.nn, self.config.criterion)
         self.criterion = eval('torch.nn.' + self.config.criterion)()
-
-        for network_name in networks:
-            getattr(self, network_name).to(self.device)
 
     def get_step(self):
         """
@@ -195,7 +195,7 @@ class DDQN_Agent(Basic_Agent):
         - tuple: A boolean indicating whether training has ended and a dictionary with training metrics.
         """
         num_cpus = None
-        num_gpus = 0 if self.config.device == 'cpu' else torch.cuda.device_count()
+        num_gpus = ParallelEnv.ray_gpu_count(self.config.device)
         if 'num_cpus' in compute_resource.keys():
             num_cpus = compute_resource['num_cpus']
         if 'num_gpus' in compute_resource.keys():
@@ -207,7 +207,7 @@ class DDQN_Agent(Basic_Agent):
 
         state = env.reset()
         try:
-            state = torch.Tensor(state)
+            state = torch.Tensor(state).to(self.device)
         except:
             pass
 

@@ -6,6 +6,11 @@ import warnings
 import psutil, GPUtil, torch
 
 class ParallelEnv():
+    @staticmethod
+    def ray_gpu_count(device):
+        """Ray's num_gpus counts CUDA resources, not Ascend devices."""
+        return torch.cuda.device_count() if str(device).startswith('cuda') else 0
+
     __VectorEnvOption = {'dummy': DummyVectorEnv,
                        'subproc': SubprocVectorEnv,
                        'ray': RayVectorEnv,

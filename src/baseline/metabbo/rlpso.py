@@ -125,7 +125,7 @@ class RLPSO(REINFORCE_Agent):
                       num_gpus: int = 0,
                       tb_logger=None,
                       required_info={}):
-        if self.device != 'cpu':
+        if str(self.device).startswith('cuda'):
             num_gpus = max(num_gpus, 1)
         env = ParallelEnv(envs, para_mode, asynchronous, num_cpus, num_gpus)
         env.seed(seeds)

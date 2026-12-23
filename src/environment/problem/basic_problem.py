@@ -39,6 +39,10 @@ class Basic_Problem:
         
         start=time.perf_counter()
 
+        if isinstance(x, torch.Tensor) and x.device.type == 'npu':
+            if x.requires_grad:
+                raise ValueError("Training with gradients requires the torch problem variant, e.g. bbob-torch-10D.")
+            x = x.cpu().numpy().astype(np.float64)
         if not isinstance(x, np.ndarray):
             x = np.array(x)
         if x.ndim == 1:  # x is a single individual
@@ -94,26 +98,19 @@ class Basic_Problem_Torch(Basic_Problem):
         A general version of func() with adaptation to evaluate both individual and population.
         """
         
-        torch.set_default_device(x.device)
         start = time.perf_counter()
         if not isinstance(x, torch.Tensor):
-            x = torch.tensor(x)
-        if x.dtype != torch.float64:
-            x = x.type(torch.float64)
-        if x.ndim == 1:  # x is a single individual
-            y = self.func(x.reshape(1, -1))[0]
-            end = time.perf_counter()
-            self.T1 += (end - start) * 1000
-        elif x.ndim == 2:  # x is a whole population
-            y = self.func(x)
-            end = time.perf_counter()
-            self.T1 += (end - start) * 1000
-        else:
-            y = self.func(x.reshape(-1, x.shape[-1]))
-            end = time.perf_counter()
-            self.T1 += (end - start) * 1000
-        torch.set_default_device("cpu")
-        return y
+            x = torch.as_tensor(x, dtype=torch.float64)
+        # Ascend policies keep gradients through both copies while objectives run in FP64.
+        on_npu = x.device.type == 'npu'
+        evaluation_device = 'cpu' if on_npu else x.device
+        with torch.device(evaluation_device):
+            values = x.to(device=evaluation_device, dtype=torch.float64)
+            y = self.func(values.reshape(-1, values.shape[-1]))
+            if values.ndim == 1:
+                y = y[0]
+        self.T1 += (time.perf_counter() - start) * 1000
+        return y.to(x.device, dtype=torch.float32) if on_npu else y
 
     def func(self, x):
         """

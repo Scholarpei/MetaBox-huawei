@@ -95,7 +95,6 @@ class RNNOPT(Basic_Agent):
         self.config.max_grad_norm = np.inf
         self.hidden_size = 32
         self.proj_size = config.dim
-        torch.set_default_dtype(torch.float64)
 
         # self.net=nn.LSTM(input_size=config.dim+2,hidden_size=self.hidden_size,proj_size=config.dim)
         # self.optimizer = torch.optim.Adam([{'params': self.net.parameters(), 'lr': config.lr}])
@@ -131,6 +130,9 @@ class RNNOPT(Basic_Agent):
         elif len(learning_rates) != len(networks):
             raise ValueError("The length of the learning rates list must match the number of networks!")
 
+        for network_name in networks:
+            getattr(self, network_name).to(self.device)
+
         all_params = []
         for id, network_name in enumerate(networks):
             network = getattr(self, network_name)
@@ -139,8 +141,18 @@ class RNNOPT(Basic_Agent):
         assert hasattr(torch.optim, self.config.optimizer)
         self.optimizer = eval('torch.optim.' + self.config.optimizer)(all_params)
 
-        for network_name in networks:
-            getattr(self, network_name).to(self.device)
+    def _step(self, inputs, h, c):
+        if inputs.device.type != 'npu':
+            return self.net(inputs, (h, c))
+        # DynamicRNN expects an unprojected hidden state. RNNOPT uses a
+        # single projected LSTM layer and feeds exactly one time step.
+        linear = nn.functional.linear
+        gates = linear(inputs, self.net.weight_ih_l0, self.net.bias_ih_l0)
+        gates = gates + linear(h, self.net.weight_hh_l0, self.net.bias_hh_l0)
+        i, f, g, o = gates.chunk(4, dim=-1)
+        c = f.sigmoid() * c + i.sigmoid() * g.tanh()
+        h = linear(o.sigmoid() * c.tanh(), self.net.weight_hr_l0)
+        return h, (h, c)
 
     def get_step(self):
         return self.learning_step
@@ -165,7 +177,7 @@ class RNNOPT(Basic_Agent):
                       required_info = {}):
 
         num_cpus = None
-        num_gpus = 0 if self.config.device == 'cpu' else torch.cuda.device_count()
+        num_gpus = ParallelEnv.ray_gpu_count(self.config.device)
         if 'num_cpus' in compute_resource.keys():
             num_cpus = compute_resource['num_cpus']
         if 'num_gpus' in compute_resource.keys():
@@ -179,21 +191,22 @@ class RNNOPT(Basic_Agent):
         dim = self.config.dim
 
         # init input to zeros
-        input = torch.zeros((1, len(env), self.config.dim + 2), dtype = torch.float64).to(self.device)
+        input = torch.zeros((1, len(env), self.config.dim + 2), device=self.device)
         # input=input[None,None,:]
-        y_sum = torch.zeros(len(env), dtype = torch.float64).to(self.device)
+        y_sum = torch.zeros(len(env), device=self.device)
         # init h & c to zeros
-        h = torch.zeros((1, len(env), self.proj_size), dtype = torch.float64).to(self.device)
-        c = torch.zeros((1, len(env), self.hidden_size), dtype = torch.float64).to(self.device)
+        h = torch.zeros((1, len(env), self.proj_size), device=self.device)
+        c = torch.zeros((1, len(env), self.hidden_size), device=self.device)
         exceed_max_ls = False
         env.reset()
         _loss = []
         while t < T:
-            out, (h, c) = self.net(input, (h, c))
+            out, (h, c) = self._step(input, h, c)
             # get new x
             x = out[0, :]
             # print(x)
             y, _, _, _ = env.step(x)
+            y = y.to(x)
             y_sum += y
 
             # update input
@@ -248,20 +261,20 @@ class RNNOPT(Basic_Agent):
         cost = []
 
         t = 0
-        input = torch.zeros((self.config.dim + 2), dtype = torch.float64)
+        input = torch.zeros((self.config.dim + 2), device=self.device)
         input = input[None, None, :]
 
-        h = torch.zeros((self.proj_size), dtype = torch.float64)[None, None, :]
-        c = torch.zeros((self.hidden_size), dtype = torch.float64)[None, None, :]
+        h = torch.zeros((self.proj_size), device=self.device)[None, None, :]
+        c = torch.zeros((self.hidden_size), device=self.device)[None, None, :]
         env.reset()
 
         y_sum = 0
         init_y = None
 
         while t < T:
-            out, (h, c) = self.net(input, (h, c))
+            out, (h, c) = self._step(input, h, c)
             x = out[0, 0]
-            y, _, is_done, _ = env.step(x.detach().numpy())
+            y, _, is_done, _ = env.step(x.detach().cpu().numpy())
 
             y_sum += y
             if t == 0:
@@ -273,7 +286,7 @@ class RNNOPT(Basic_Agent):
             elif y < best:
                 best = y
 
-            input = torch.cat((x, torch.tensor([y]), torch.tensor([1])))[None, None, :]
+            input = torch.cat((x, x.new_tensor([float(y), 1.0])))[None, None, :]
             if is_done:
                 break
             t += 1

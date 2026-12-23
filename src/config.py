@@ -2,7 +2,7 @@ import argparse
 import time
 import os
 import subprocess, sys
-import torch
+from .device import configure_device
 def Config(user_config, datasets_dir = None):
     default_config = get_config()
     for key, value in user_config.items():
@@ -11,7 +11,7 @@ def Config(user_config, datasets_dir = None):
 
     default_config = init_config(default_config)
 
-    torch.set_default_dtype(torch.float64)
+    configure_device(default_config)
     # find out if it is an HPO-B task
     is_hpo_b = 'hpo-b' in default_config.train_problem or 'hpo-b' in default_config.test_problem
 
@@ -151,7 +151,7 @@ def get_config(args=None):
 
     parser.add_argument('--user_train_problem_list', nargs='+', default=None, help = 'user define training problem list')
     parser.add_argument('--user_test_problem_list', nargs='+', default=None, help = 'user define testing problem list')
-    parser.add_argument('--device', default='cpu', help='device to use')
+    parser.add_argument('--device', default='cpu', help='cpu, cuda[:index] or npu[:index]')
     parser.add_argument('--upperbound', type=float, default=5, help='upperbound of search space')
 
     # ------------------------------ The Config of Training Mode ------------------------------

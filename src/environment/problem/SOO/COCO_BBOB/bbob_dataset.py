@@ -16,6 +16,7 @@
 *Note: When `difficulty` is 'all', both training and testing sets contain all problems in the suite.*
 
 """
+from .....device import is_npu
 from .bbob_numpy import *
 from .bbob_torch import *
 from torch.utils.data import Dataset
@@ -153,6 +154,9 @@ class BBOB_Dataset(Dataset):
         lb = -upperbound
 
         instance_list = []
+        if is_npu(device):
+            # BBOB transforms and reference optima use double precision on the host.
+            device = 'cpu'
 
         for id in func_id:
             if shifted:
@@ -170,9 +174,9 @@ class BBOB_Dataset(Dataset):
             if version == 'numpy':
                 instance = eval(f'F{id}')(dim=dim, shift=shift, rotate=H, bias=bias, lb=lb, ub=ub)
             else:
-                shift = torch.Tensor(shift)
-                H = torch.Tensor(H)
-                bias = torch.Tensor([bias])
+                shift = torch.as_tensor(shift, dtype=torch.float64)
+                H = torch.as_tensor(H, dtype=torch.float64)
+                bias = torch.tensor([bias], dtype=torch.float64)
                 instance = eval(f'F{id}_torch')(dim=dim, shift=shift, rotate=H, bias=bias, lb=lb, ub=ub, device = device)
 
             if difficulty == "all":

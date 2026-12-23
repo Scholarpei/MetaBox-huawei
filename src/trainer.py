@@ -1,3 +1,4 @@
+from .device import seed_runtime
 import pickle
 import time
 import torch
@@ -122,11 +123,7 @@ class Trainer(object):
 
         self.config.dim = max(self.train_set.maxdim, self.test_set.maxdim)
 
-        torch.manual_seed(self.config.seed)
-        torch.cuda.manual_seed_all(self.config.seed)
-        np.random.seed(self.config.seed)
-        torch.backends.cudnn.deterministic = True
-        torch.backends.cudnn.benchmark = False
+        seed_runtime(self.config.seed, self.config.device)
 
         self.agent = user_agent
 

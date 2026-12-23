@@ -231,9 +231,8 @@ class bbob_surrogate_model(Basic_Problem):
         """
         
         if isinstance(x, np.ndarray):
-            x = torch.tensor(x).to(self.device)
+            x = torch.as_tensor(x, dtype=next(self.model.parameters()).dtype, device=self.device)
             input_x = (x - self.lb) / (self.ub - self.lb)
-            input_x = input_x.to(torch.float64)
             with torch.no_grad():
                 y = self.model(input_x)
 
@@ -241,7 +240,7 @@ class bbob_surrogate_model(Basic_Problem):
 
         elif isinstance(x, torch.Tensor):
             input_x = (x - self.lb) / (self.ub - self.lb)
-            input_x = input_x.to(torch.float64)
+            input_x = input_x.to(device=self.device, dtype=next(self.model.parameters()).dtype)
             with torch.no_grad():
                 y = self.model(input_x)
             return y

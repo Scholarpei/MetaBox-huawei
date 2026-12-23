@@ -51,11 +51,8 @@ dependencies = [
 "Documentation" = "https://metaboxdoc.readthedocs.io/"
 "Bug Tracker" = "https://github.com/MetaEvo/MetaBox/issues"
 
-[tool.setuptools.packages.find]
-where = ["src"]
-
 [tool.setuptools]
-package-dir = {"" = "src"}
+package-dir = {"metaevobox" = "src"}
 
 [tool.setuptools.package-data]
 "metaevobox.environment.problem.SOO.COCO_BBOB" = ["datafile/**/**/**/*"]

@@ -118,7 +118,7 @@ class Actor(nn.Module):
         policy = Normal(mu, sigma)
 
         if fixed_action is not None:
-            action = torch.tensor(fixed_action)
+            action = torch.as_tensor(fixed_action, device=mu.device, dtype=mu.dtype).detach()
         else:
             # clip the action to (0,1)
             action = torch.clamp(policy.sample(), min = 0, max = 1)

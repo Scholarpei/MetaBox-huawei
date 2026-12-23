@@ -115,7 +115,7 @@ class LES(Basic_Agent):
                       required_info = {}):
 
         num_cpus = None
-        num_gpus = 0 if self.config.device == 'cpu' else torch.cuda.device_count()
+        num_gpus = ParallelEnv.ray_gpu_count(self.config.device)
         if 'num_cpus' in compute_resource.keys():
             num_cpus = compute_resource['num_cpus']
         if 'num_gpus' in compute_resource.keys():

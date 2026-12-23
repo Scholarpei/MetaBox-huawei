@@ -82,7 +82,7 @@ class GLHF_Optimizer(Learnable_Optimizer):
             cost = problem.eval(position) - problem.optimum
 
         if isinstance(cost, np.ndarray):
-            cost = torch.Tensor(cost)
+            cost = position.new_tensor(cost)
         return cost
 
     def init_population(self, problem):
@@ -104,7 +104,7 @@ class GLHF_Optimizer(Learnable_Optimizer):
             self.rng_torch = self.rng_gpu
 
         self.fes = 0
-        self.population = (problem.ub - problem.lb) * torch.rand((self.NP, dim), generator = self.rng_torch, device = self.config.device, dtype = torch.float64) + problem.lb
+        self.population = (problem.ub - problem.lb) * torch.rand((self.NP, dim), generator = self.rng_torch, device = self.config.device, dtype = torch.get_default_dtype()) + problem.lb
         self.c_cost = self.get_costs(position = self.population, problem = problem)
 
         self.fes += self.NP

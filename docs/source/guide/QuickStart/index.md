@@ -7,6 +7,7 @@
 Core Concept
 Running Logic
 Installation
+Ascend
 Common Usage
 Config
 ```

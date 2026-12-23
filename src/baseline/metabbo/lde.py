@@ -146,7 +146,7 @@ class LDE(REINFORCE_Agent):
                       tb_logger = None,
                       required_info = {}):
         num_cpus = None
-        num_gpus = 0 if self.config.device == 'cpu' else torch.cuda.device_count()
+        num_gpus = ParallelEnv.ray_gpu_count(self.config.device)
         if 'num_cpus' in compute_resource.keys():
             num_cpus = compute_resource['num_cpus']
         if 'num_gpus' in compute_resource.keys():
@@ -232,7 +232,7 @@ class LDE(REINFORCE_Agent):
         is_train_ended = self.learning_time >= self.config.max_learning_step
         _Rs = _R.detach().numpy().tolist()
         return_info = {'return': _Rs, 'loss': [loss.item()], 'learn_steps': self.learning_time, }
-        env_cost = env.get_env_attr('cost')
+        env_cost = np.asarray(env.get_env_attr('cost'))
         return_info['gbest'] = env_cost[:,-1]
         for key in required_info.keys():
             return_info[key] = env.get_env_attr(required_info[key])

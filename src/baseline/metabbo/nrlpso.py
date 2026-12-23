@@ -100,7 +100,7 @@ class NRLPSO(QLearning_Agent):
                       num_gpus: int = 0,
                       tb_logger=None,
                       required_info={}):
-        if self.device != 'cpu':
+        if str(self.device).startswith('cuda'):
             num_gpus = max(num_gpus, 1)
         env = ParallelEnv(envs, para_mode, asynchronous, num_cpus, num_gpus)
         env.seed(seeds)
@@ -144,9 +144,9 @@ class NRLPSO(QLearning_Agent):
             if self.learning_time >= self.config.max_learning_step:
                 _Rs = _R.detach().numpy().tolist()
                 return_info = {'return': _Rs, 'loss': _loss, 'learn_steps': self.learning_time, }
-                env_cost = np.array(env.get_env_attr('cost'))
-                return_info['normalizer'] = env_cost[:,0]
-                return_info['gbest'] = env_cost[:,-1]
+                env_cost = env.get_env_attr('cost')
+                return_info['normalizer'] = np.asarray([row[0] for row in env_cost])
+                return_info['gbest'] = np.asarray([row[-1] for row in env_cost])
                 for key in required_info.keys():
                     return_info[key] = env.get_env_attr(required_info[key])
                 env.close()
@@ -160,9 +160,9 @@ class NRLPSO(QLearning_Agent):
         is_train_ended = self.learning_time >= self.config.max_learning_step
         _Rs = _R.detach().numpy().tolist()
         return_info = {'return': _Rs, 'loss': _loss, 'learn_steps': self.learning_time, }
-        env_cost = np.array(env.get_env_attr('cost'))
-        return_info['normalizer'] = env_cost[:,0]
-        return_info['gbest'] = env_cost[:,-1]
+        env_cost = env.get_env_attr('cost')
+        return_info['normalizer'] = np.asarray([row[0] for row in env_cost])
+        return_info['gbest'] = np.asarray([row[-1] for row in env_cost])
         for key in required_info.keys():
             return_info[key] = env.get_env_attr(required_info[key])
         env.close()

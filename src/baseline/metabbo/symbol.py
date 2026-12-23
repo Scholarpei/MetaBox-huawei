@@ -160,7 +160,7 @@ class SYMBOL(PPO_Agent):
                       tb_logger = None,
                       required_info = {}):
         num_cpus = None
-        num_gpus = 0 if self.config.device == 'cpu' else torch.cuda.device_count()
+        num_gpus = ParallelEnv.ray_gpu_count(self.config.device)
         if 'num_cpus' in compute_resource.keys():
             num_cpus = compute_resource['num_cpus']
         if 'num_gpus' in compute_resource.keys():
@@ -392,7 +392,7 @@ class SYMBOL(PPO_Agent):
                 state, reward, is_done, info = env.step(action[0])
                 R += reward
             env_cost = env.get_env_attr('cost')
-            env_fes = env.get_env_attr('fes')
+            env_fes = env.get_env_attr('population').cur_fes
             results = {'cost': env_cost, 'fes': env_fes, 'return': R}
 
             if self.config.full_meta_data:

@@ -269,11 +269,11 @@ class MultiAgent_ReplayBuffer:
                 done_lst.append(done)
 
         n_agents, obs_size = len(s_lst[0]), len(s_lst[0][0])
-        return torch.tensor(s_lst, dtype=torch.float64).view(batch_size, chunk_size, n_agents, obs_size), \
-               torch.tensor(a_lst, dtype=torch.float64).view(batch_size, chunk_size, n_agents), \
-               torch.tensor(r_lst, dtype=torch.float64).view(batch_size, chunk_size, n_agents), \
-               torch.tensor(s_prime_lst, dtype=torch.float64).view(batch_size, chunk_size, n_agents, obs_size), \
-               torch.tensor(done_lst, dtype=torch.float64).view(batch_size, chunk_size, 1)
+        return torch.tensor(s_lst, dtype=torch.get_default_dtype()).view(batch_size, chunk_size, n_agents, obs_size), \
+               torch.tensor(a_lst, dtype=torch.get_default_dtype()).view(batch_size, chunk_size, n_agents), \
+               torch.tensor(r_lst, dtype=torch.get_default_dtype()).view(batch_size, chunk_size, n_agents), \
+               torch.tensor(s_prime_lst, dtype=torch.get_default_dtype()).view(batch_size, chunk_size, n_agents, obs_size), \
+               torch.tensor(done_lst, dtype=torch.get_default_dtype()).view(batch_size, chunk_size, 1)
 
     def __len__(self):
         """
@@ -295,7 +295,7 @@ def clip_grad_norms(param_groups, max_norm = math.inf):
     - tuple: A tuple containing lists of gradient norms before and after clipping.
     """
     grad_norms = [
-        torch.nn.utils.clip_grad_norm(
+        torch.nn.utils.clip_grad_norm_(
             group['params'],
             max_norm if max_norm > 0 else math.inf,  # Inf so no clipping but still call to calc
             norm_type = 2

@@ -146,6 +146,9 @@ class VDN_Agent(Basic_Agent):
         elif len(learning_rates) != len(networks):
             raise ValueError("The length of the learning rates list must match the number of networks!")
 
+        for network_name in networks:
+            getattr(self, network_name).to(self.device)
+
         all_params = []
         for id, network_name in enumerate(networks):
             network = getattr(self, network_name)
@@ -156,9 +159,6 @@ class VDN_Agent(Basic_Agent):
 
         assert hasattr(torch.nn, self.config.criterion)
         self.criterion = eval('torch.nn.' + self.config.criterion)()
-
-        for network_name in networks:
-            getattr(self, network_name).to(self.device)
 
     def get_step(self):
         """
@@ -195,7 +195,7 @@ class VDN_Agent(Basic_Agent):
         # Returns:
         - np.ndarray: The selected action(s).
         """
-        state = torch.tensor(state, dtype = torch.float64).to(self.device)
+        state = torch.tensor(state, dtype = torch.get_default_dtype()).to(self.device)
         with torch.no_grad():
             Q_list = self.model(state)
         action = np.zeros((len(state), self.n_agent), dtype = int)
@@ -232,7 +232,7 @@ class VDN_Agent(Basic_Agent):
         - tuple: A boolean indicating whether training has ended and a dictionary with training metrics.
         """
         num_cpus = None
-        num_gpus = 0 if self.config.device == 'cpu' else torch.cuda.device_count()
+        num_gpus = ParallelEnv.ray_gpu_count(self.config.device)
         if 'num_cpus' in compute_resource.keys():
             num_cpus = compute_resource['num_cpus']
         if 'num_gpus' in compute_resource.keys():

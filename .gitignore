@@ -1,4 +1,5 @@
 .idea
+*.egg-info/
 *.pyc
 ./docs/build
 *.pkl

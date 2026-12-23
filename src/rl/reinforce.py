@@ -122,6 +122,9 @@ class REINFORCE_Agent(Basic_Agent):
         elif len(learning_rates) != len(networks):
             raise ValueError("The length of the learning rates list must match the number of networks!")
 
+        for network_name in networks:
+            getattr(self, network_name).to(self.device)
+
         all_params = []
         for id, network_name in enumerate(networks):
             network = getattr(self, network_name)
@@ -129,9 +132,6 @@ class REINFORCE_Agent(Basic_Agent):
 
         assert hasattr(torch.optim, self.config.optimizer)
         self.optimizer = eval('torch.optim.' + self.config.optimizer)(all_params)
-
-        for network_name in networks:
-            getattr(self, network_name).to(self.device)
 
     def update_setting(self, config):
         """
@@ -172,7 +172,7 @@ class REINFORCE_Agent(Basic_Agent):
         - tuple: A boolean indicating whether training has ended and a dictionary with training metrics.
         """
         num_cpus = None
-        num_gpus = 0 if self.config.device == 'cpu' else torch.cuda.device_count()
+        num_gpus = ParallelEnv.ray_gpu_count(self.config.device)
         if 'num_cpus' in compute_resource.keys():
             num_cpus = compute_resource['num_cpus']
         if 'num_gpus' in compute_resource.keys():

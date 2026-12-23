@@ -1,6 +1,8 @@
 import copy
+import io
 import importlib
 
+from .device import is_npu, model_dtype, seed_runtime
 from .environment.problem.utils import construct_problem_set
 import numpy as np
 import pickle
@@ -292,13 +294,7 @@ class BBO_TestUnit():
 
         None
         """
-        torch.manual_seed(self.seed)
-        torch.cuda.manual_seed(self.seed)
-        np.random.seed(self.seed)
-        torch.backends.cudnn.deterministic = True
-        torch.backends.cudnn.benchmark = False
-
-        torch.set_default_dtype(torch.float64)
+        seed_runtime(self.seed, "cpu")
         self.optimizer.seed(self.seed)
         self.problem.reset()
         start_time = time.perf_counter()
@@ -355,13 +351,7 @@ class MetaBBO_TestUnit():
 
         - dict: A dictionary containing the results of the episode, including timing information, agent and problem names, and any additional rollout results.
         """
-        torch.manual_seed(self.seed)
-        torch.cuda.manual_seed(self.seed)
-        np.random.seed(self.seed)
-        torch.backends.cudnn.deterministic = True
-        torch.backends.cudnn.benchmark = False
-
-        torch.set_default_dtype(torch.float64)
+        seed_runtime(self.seed, self.agent.config.device)
 
         start_time = time.perf_counter()
         res = self.agent.rollout_episode(self.env, self.seed, required_info)
@@ -372,6 +362,37 @@ class MetaBBO_TestUnit():
         res['agent_name'] = agent_name
         res['problem_name'] = self.env.problem.__str__()
         return res
+
+
+class _CPUStorageUnpickler(pickle.Unpickler):
+    """Read PyTorch storages from existing CPU/CUDA agent pickles before NPU inference."""
+
+    def find_class(self, module, name):
+        if (module, name) == ('torch.storage', '_load_from_bytes'):
+            return lambda blob: torch.load(io.BytesIO(blob), map_location='cpu', weights_only=False)
+        return super().find_class(module, name)
+
+
+def _load_eval_agent(file, device):
+    if not is_npu(device):
+        return pickle.load(file)
+    agent = _CPUStorageUnpickler(file).load()
+    agent.config.device = device
+    agent.device = device
+    if hasattr(agent, 'q_table'):
+        agent.q_table = agent.q_table.to(device=device, dtype=model_dtype(device))
+    for component in vars(agent).values():
+        if isinstance(component, torch.nn.Module):
+            component.to(device=device, dtype=model_dtype(device))
+            # Older checkpoints carry device strings and unregistered tensors (e.g. GLHF ranks).
+            for module in component.modules():
+                if 'device' in vars(module):
+                    module.device = device
+                for name, tensor in vars(module).items():
+                    if isinstance(tensor, torch.Tensor):
+                        dtype = model_dtype(device) if tensor.is_floating_point() else tensor.dtype
+                        setattr(module, name, tensor.to(device=device, dtype=dtype))
+    return agent
 
 
 def get_baseline(config):
@@ -387,21 +408,21 @@ def get_baseline(config):
             agent_keys.append(bsl)
             if 'model_load_path' in baselines[bsl].keys() and baselines[bsl]['model_load_path'] is not None:
                 with open(os.path.join(os.getcwd(), baselines[bsl]['model_load_path']), 'rb') as f:
-                    agents_for_cp.append(pickle.load(f, fix_imports=False))
+                    agents_for_cp.append(_load_eval_agent(f, config.device))
             else:
                 try:
                     base_dir = f'metaevobox.model.{config.test_problem}.{config.test_difficulty}'
                     if importlib.util.find_spec(base_dir) is not None:
                         model_path = pkg_resources.files(base_dir).joinpath(f"{baselines[bsl]['agent']}.pkl")
                         with model_path.open('rb') as f:
-                            agents_for_cp.append(pickle.load(f))
+                            agents_for_cp.append(_load_eval_agent(f, config.device))
                     else:
                         raise ModuleNotFoundError
                 except ModuleNotFoundError:
                     base_path = os.path.dirname(os.path.abspath(__file__))
                     model_path = os.path.join(base_path, f"model/{config.test_problem}/{config.test_difficulty}", f"{baselines[bsl]['agent']}.pkl")
                     with open(model_path, 'rb') as f:
-                        agents_for_cp.append(pickle.load(f))
+                        agents_for_cp.append(_load_eval_agent(f, config.device))
         else:  # bbo
             traditional_optimizers_for_cp.append(baselines[bsl]['optimizer'](config))
     config.baselines = None
@@ -534,11 +555,7 @@ class Tester(object):
                 for optimizer in self.t_optimizer_for_cp:
                     self.meta_data_results[problem.__str__()][optimizer.test_name] = []
 
-        torch.manual_seed(self.config.seed)
-        torch.cuda.manual_seed(self.config.seed)
-        np.random.seed(self.config.seed)
-        torch.backends.cudnn.deterministic = True
-        torch.backends.cudnn.benchmark = False
+        seed_runtime(self.config.seed, self.config.device)
         
     def initialize_record(self, key):
         """
@@ -623,7 +640,7 @@ class Tester(object):
         test_parallel_mode = self.config.test_parallel_mode  # 'Full', 'Baseline_Problem', 'Problem_Testrun', 'Batch'
         test_run = self.config.test_run
         seed_list = list(range(1, test_run + 1)) # test_run
-        num_gpus = 0 if self.config.device == 'cpu' else torch.cuda.device_count()
+        num_gpus = ParallelEnv.ray_gpu_count(self.config.device)
 
         test_start_time = time.perf_counter()
         if test_parallel_mode == 'Full':
@@ -709,13 +726,7 @@ class Tester(object):
                         pbar.set_description(f"Batch Testing Agent {agent.__str__()} with Problem Batch {ip}, Run {i}")
                         env = PBO_Env(copy.deepcopy(problem), copy.deepcopy(optimizer))
 
-                        torch.manual_seed(seed)
-                        torch.cuda.manual_seed(seed)
-                        np.random.seed(seed)
-                        torch.backends.cudnn.deterministic = True
-                        torch.backends.cudnn.benchmark = False
-
-                        torch.set_default_dtype(torch.float64)
+                        seed_runtime(seed, self.config.device)
                         tmp_agent = copy.deepcopy(agent)
 
                         start_time = time.perf_counter()
@@ -735,13 +746,7 @@ class Tester(object):
                     for i, seed in enumerate(seed_list):
                         pbar.set_description_str(f"Batch Testing Optimizer {optimizer.__str__()} with Problem Batch {ip}, Run {i}")
 
-                        torch.manual_seed(seed)
-                        torch.cuda.manual_seed(seed)
-                        np.random.seed(seed)
-                        torch.backends.cudnn.deterministic = True
-                        torch.backends.cudnn.benchmark = False
-
-                        torch.set_default_dtype(torch.float64)
+                        seed_runtime(seed, self.config.device)
 
                         tmp_optimizer = copy.deepcopy(optimizer)
                         tmp_problem = copy.deepcopy(problem)
@@ -1246,7 +1251,7 @@ class Tester(object):
 
         rollout_log_dir = f"{config.rollout_log_dir}_{config.test_problem}_{config.test_difficulty}"
 
-        num_gpus = 0 if config.device == 'cpu' else 1
+        num_gpus = int(ParallelEnv.ray_gpu_count(config.device) > 0)
         train_set, test_set = rollout_datasets
 
         test_parallel_mode = config.test_parallel_mode
@@ -1270,7 +1275,7 @@ class Tester(object):
         agent_name = None
         for agent_id in checkpoints:
             with open(os.path.join(upper_dir, f'checkpoint-{agent_id}.pkl'), 'rb') as f:
-                agent = pickle.load(f)
+                agent = _load_eval_agent(f, config.device)
                 agent_name = agent.__str__()
                 steps.append(agent.get_step())
                 agents.append(agent)
@@ -1333,6 +1338,15 @@ class Tester(object):
                 pbar.update()
             pbar.close()
 
+        elif test_parallel_mode == 'Serial':
+            for agent, optimizer in zip(agents, optimizer_for_rollout):
+                for problem in test_set.data:
+                    for seed in seed_list:
+                        env = PBO_Env(copy.deepcopy(problem), copy.deepcopy(optimizer))
+                        unit = MetaBBO_TestUnit(copy.deepcopy(agent), env, seed)
+                        record_data([unit.run_batch_episode()], test_set, agent_for_rollout,
+                                    checkpoints, rollout_results, meta_data_results, config)
+                meta_data_results = store_meta_data(rollout_log_dir, meta_data_results)
         elif test_parallel_mode == 'Batch':
             pbar_len = len(agents)  * np.ceil(test_set.N / config.test_batch_size) * config.rollout_run
             pbar = tqdm(total=pbar_len, desc="Batch Rollouting")

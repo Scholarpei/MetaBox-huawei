@@ -82,7 +82,7 @@ class Feature_Extractor(nn.Module):
         mask = ys == 0
 
         # Replace zeros in ys with 1 to avoid log10 issues
-        ys[mask] = 1
+        ys = ys.masked_fill(mask, 1)
 
         # Calculate the exponent and mantissa
         exponent = torch.floor(torch.log10(torch.abs(ys)))
@@ -146,7 +146,7 @@ class Feature_Extractor(nn.Module):
         o_i = o_ij.permute(0, 2, 1, 3).contiguous().view(-1, dim, node_dim).to(self.device)
 
         if self.use_PE:
-            o_i = o_i + self.position_encoder.get_PE(dim).to(self.device) * 0.5
+            o_i = o_i + self.position_encoder.get_PE(dim).to(o_i) * 0.5
 
         # mean
         # o_i = torch.mean(o_i, 1).view(bs, pop_size, node_dim).to(self.device) # (bs, pop_size, hidden_dim)

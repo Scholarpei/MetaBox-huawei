@@ -241,7 +241,7 @@ class LES_Optimizer(Learnable_Optimizer):
         # improvement indicator
         improved = population_costs < self.evolution_info['gbest']
         # concat above three feature to N * 3 array
-        return torch.from_numpy(np.vstack([z_score,shifted_rank,improved]).T).to(torch.float64)
+        return torch.from_numpy(np.vstack([z_score,shifted_rank,improved]).T).to(torch.get_default_dtype())
     
     def cal_mlp_feature(self, W):
         """
@@ -273,7 +273,7 @@ class LES_Optimizer(Learnable_Optimizer):
         c = np.vstack(Pc) # dim * 3
         s = np.vstack(Ps) # dim * 3
         # concat to 19dim feature
-        return torch.from_numpy(np.hstack([c.T,s.T,rho])).to(torch.float64), c, s
+        return torch.from_numpy(np.hstack([c.T,s.T,rho])).to(torch.get_default_dtype()), c, s
     
     def update(self,action, problem):
         """

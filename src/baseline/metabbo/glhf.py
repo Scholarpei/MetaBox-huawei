@@ -374,7 +374,7 @@ class GLHF(Basic_Agent):
                       tb_logger = None,
                       required_info = {}):
         num_cpus = None
-        num_gpus = 0 if self.config.device == 'cpu' else torch.cuda.device_count()
+        num_gpus = ParallelEnv.ray_gpu_count(self.config.device)
         if 'num_cpus' in compute_resource.keys():
             num_cpus = compute_resource['num_cpus']
         if 'num_gpus' in compute_resource.keys():
@@ -417,7 +417,9 @@ class GLHF(Basic_Agent):
 
             loss_1 = (torch.mean(next_state[:, :, 0], dim = 1) - torch.mean(state[:, :, 0], dim = 1)) / (torch.mean(state[:, :, 0], dim = 1) + 1e-20)  # bs
 
-            if torch.isnan(loss_1).any() or torch.isinf(loss_1).any():
+            if not torch.isfinite(loss_1).all():
+                if loss_1.device.type == 'npu':
+                    raise FloatingPointError("GLHF produced a non-finite objective change on NPU")
                 break
 
             loss_2 = torch.mean((torch.std(next_state[:, :, 1:], dim = 1)), dim = 1)  # bs
