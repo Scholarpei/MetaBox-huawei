@@ -232,9 +232,6 @@ class PPO_Agent(Basic_Agent):
         # sample trajectory
         while not env.all_done():
             t_s = t
-            total_cost = 0
-            entropy = []
-            bl_val_detached = []
             bl_val = []
 
             # accumulate transition
@@ -247,20 +244,12 @@ class PPO_Agent(Basic_Agent):
                 
                 state = self._trans_state(state)
 
-                # action, log_lh, entro_p = self.actor(state)
-                action, log_lh, entro_p = self._get_action(state)
+                action, log_lh, _ = self._get_action(state)
 
                 memory.actions.append(action.clone() if isinstance(action, torch.Tensor) else copy.deepcopy(action))
                 memory.logprobs.append(log_lh)
 
-                entropy.append(entro_p.detach().cpu())
-
-                # baseline_val = self.critic(state)
-                baseline_val = self._get_critic(state)
-                baseline_val_detached = baseline_val.detach()
-
-                bl_val_detached.append(baseline_val_detached)
-                bl_val.append(baseline_val)
+                bl_val.append(self._get_critic(state))
 
                 # state transient
                 action = self._trans_action(action)
@@ -278,54 +267,23 @@ class PPO_Agent(Basic_Agent):
                 except:
                     pass
 
-            # store info
-            t_time = t - t_s
-            total_cost = total_cost / t_time
-
             # begin update
             old_actions = torch.stack(memory.actions)
             try:
                 old_states = torch.stack(memory.states).detach()  # .view(t_time, bs, ps, dim_f)
             except:
                 old_states = memory.states  
-            # old_actions = all_actions.view(t_time, bs, ps, -1)
-            old_logprobs = torch.stack(memory.logprobs).detach().view(-1)
+            logprobs = torch.stack(memory.logprobs).reshape(-1)
+            old_logprobs = logprobs.detach()
+            values = torch.stack(bl_val).reshape(-1)
 
             # Optimize PPO policy for K mini-epochs:
             old_value = None
             for _k in range(K_epochs):
-                if _k == 0:
-                    logprobs = memory.logprobs
+                if _k > 0:
+                    logprobs, values = self._evaluate_actions(old_states, old_actions)
 
-                else:
-                    # Evaluating old actions and values :
-                    logprobs = []
-                    entropy = []
-                    bl_val_detached = []
-                    bl_val = []
-
-                    for tt in range(t_time):
-                        # get new action_prob
-                        # _, log_p, entro_p = self.actor(old_states[tt], old_actions[tt])
-                        old_state = self._trans_state(old_states[tt])
-                        _, log_lh, entro_p = self._get_action(old_state, old_actions[tt])
-
-                        logprobs.append(log_lh)
-                        entropy.append(entro_p.detach().cpu())
-
-                        # baseline_val = self.critic(old_states[tt])
-                        baseline_val = self._get_critic(old_state)
-                        baseline_val_detached = baseline_val.detach()
-
-                        bl_val_detached.append(baseline_val_detached)
-                        bl_val.append(baseline_val)
-
-                logprobs = torch.stack(logprobs).view(-1)
-                entropy = torch.stack(entropy).view(-1)
-                bl_val_detached = torch.stack(bl_val_detached).view(-1)
-                bl_val = torch.stack(bl_val).view(-1)
-
-                # get traget value for critic
+                # Get the target value for the critic
                 Reward = []
                 reward_reversed = memory.rewards[::-1]
                 # get next value
@@ -345,7 +303,7 @@ class PPO_Agent(Basic_Agent):
                 ratios = torch.exp(logprobs - old_logprobs.detach())
 
                 # Finding Surrogate Loss:
-                advantages = Reward - bl_val_detached
+                advantages = Reward - values.detach()
 
                 surr1 = ratios * advantages
                 surr2 = torch.clamp(ratios, 1 - eps_clip, 1 + eps_clip) * advantages
@@ -353,16 +311,13 @@ class PPO_Agent(Basic_Agent):
 
                 # define baseline loss
                 if old_value is None:
-                    baseline_loss = ((bl_val - Reward) ** 2).mean()
-                    old_value = bl_val.detach()
+                    baseline_loss = ((values - Reward) ** 2).mean()
+                    old_value = values.detach()
                 else:
-                    vpredclipped = old_value + torch.clamp(bl_val - old_value, - eps_clip, eps_clip)
-                    v_max = torch.max(((bl_val - Reward) ** 2), ((vpredclipped - Reward) ** 2))
+                    vpredclipped = old_value + torch.clamp(values - old_value, - eps_clip, eps_clip)
+                    v_max = torch.max(((values - Reward) ** 2), ((vpredclipped - Reward) ** 2))
                     baseline_loss = v_max.mean()
 
-                # check K-L divergence (for logging only)
-                approx_kl_divergence = (.5 * (old_logprobs.detach() - logprobs) ** 2).mean().detach()
-                approx_kl_divergence[torch.isinf(approx_kl_divergence)] = 0
                 # calculate loss
                 loss = baseline_loss + reinforce_loss
 
@@ -406,6 +361,16 @@ class PPO_Agent(Basic_Agent):
             return_info[key] = env.get_env_attr(required_info[key])
         env.close()
         return is_train_ended, return_info
+
+    def _evaluate_actions(self, states, actions):
+        """Re-evaluate a trajectory in time order after a policy update."""
+        logprobs, values = [], []
+        for state, action in zip(states, actions):
+            state = self._trans_state(state)
+            _, log_prob, _ = self._get_action(state, action)
+            logprobs.append(log_prob)
+            values.append(self._get_critic(state))
+        return torch.stack(logprobs).reshape(-1), torch.stack(values).reshape(-1)
 
     def _set_train(self):
         pass

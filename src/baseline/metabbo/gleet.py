@@ -287,6 +287,16 @@ class GLEET(PPO_Agent):
         action, log_lh, entro_p, self._to_critic = self.actor(state,fixed_action = action_t, require_entropy = True, to_critic=True)
         return action, log_lh, entro_p
 
+    def _evaluate_actions(self, states, actions):
+        if not isinstance(states, torch.Tensor) or states.device.type != 'npu':
+            return super()._evaluate_actions(states, actions)
+        # Each GLEET sample normalizes over its own population. Fold time into
+        # the batch for replay only, preserving the original time-major order.
+        _, logprobs, features = self.actor(
+            states.flatten(0, 1), fixed_action=actions.flatten(0, 1), to_critic=True
+        )
+        return logprobs.reshape(-1), self.critic(features).reshape(-1)
+
     def _get_critic(self, state):
         to_critic = self._to_critic if self._to_critic is not None else self.actor(state, only_critic = True)
         baseline_val = self.critic(to_critic)

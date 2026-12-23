@@ -1,21 +1,29 @@
 # Ascend NPU
 
-## Run on Ascend 910B
+## Install on Ascend 910B
 
 The tested stack uses aarch64 Python 3.11, CANN 9.1.1,
 PyTorch 2.12.0+cpu and torch-npu 2.12.0.post2. The PyTorch CPU wheel
 provides the framework and torch-npu registers the Ascend backend.
-Run these commands in Bash from the MetaBox checkout. Set `CANN_ROOT`
-to the directory containing your CANN installation's `set_env.sh`.
-Create the environment as shown below on first use.
+Run the following in Bash from the MetaBox checkout. If the platform
+does not already initialize CANN, set `CANN_ROOT` to the directory
+containing its `set_env.sh` and source that script before using the NPU.
 
 ```bash
-source "${CANN_ROOT:?Set CANN_ROOT first}/set_env.sh"
-source ../.venv/bin/activate
+conda create -n MetaBox -c conda-forge --override-channels python=3.11 pip -y
+conda activate MetaBox
+PYTHON_BASIC_REPL=1 python -m pip install 'torch==2.12.0+cpu' --index-url https://download.pytorch.org/whl/cpu
+PYTHON_BASIC_REPL=1 python -m pip install 'torch==2.12.0+cpu' 'torch-npu==2.12.0.post2' 'numpy<2' 'setuptools<81' 'protobuf<6' pyyaml decorator attrs scipy sympy -e .
+# Check the Conda environment independently of external CANN tooling on PYTHONPATH.
+PYTHONPATH= PYTHON_BASIC_REPL=1 python -m pip check
+```
+
+## Check training and evaluation
+
+```bash
+conda activate MetaBox
 export ASCEND_RT_VISIBLE_DEVICES=0 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1
-mkdir -p ../checks/npu
-cd ../checks/npu
-PYTHON_BASIC_REPL=1 python ../../MetaBox/for_review/ascend_smoke.py --device npu:0
+PYTHON_BASIC_REPL=1 python for_review/ascend_smoke.py --device npu:0
 ```
 
 Choose the physical card with `ASCEND_RT_VISIBLE_DEVICES`. A process with
@@ -51,16 +59,7 @@ FP32. The NumPy BBOB objective runs on the host. For `bbob-torch-10D` the
 objective uses CPU FP64 with differentiable copies back to the policy.
 Use the same device setting for `get_baseline` and `Tester.rollout_batch`.
 
-## Recreate the isolated environment
-
-From the checkout, with CANN initialized as above and a fresh sibling
-`.venv` directory available, run the following commands.
-
-```bash
-uv venv --python 3.11 ../.venv
-source ../.venv/bin/activate
-uv pip install 'torch==2.12.0+cpu' --index https://download.pytorch.org/whl/cpu
-uv pip install 'torch==2.12.0+cpu' 'torch-npu==2.12.0.post2' 'numpy<2' 'setuptools<81' 'protobuf<6' pyyaml decorator attrs scipy sympy -r pyproject.toml
-uv pip install --no-deps -e .
-uv pip check
-```
+During GLEET training, the NPU evaluates previously sampled actions across
+all time steps of a PPO window in one batch. Environment steps still run in
+order. The replay batch contains up to `n_step * train_batch_size` samples.
+Reduce `train_batch_size` if peak activation memory is a constraint.
